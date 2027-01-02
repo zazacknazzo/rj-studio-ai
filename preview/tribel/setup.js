@@ -111,7 +111,7 @@ export async function overview(ctx, live) {
   const b = await request("business");
   if (!live()) return;
   const next = steps(ctx, b).find((x) => !x[3]);
-  if (!next) return dashboard(ctx, b, live);
+  if (!next || (next[0] === "ensaio" && b.guideApplied)) return dashboard(ctx, b, live);
   const name = s(b.details.assistant);
   main.innerHTML = `<div class="section-title space-name">
     <strong>${s(ctx.company)}</strong>${pill(state[ctx.state])}</div>

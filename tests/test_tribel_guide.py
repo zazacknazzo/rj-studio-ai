@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from tribel_browser import browser, browser_only
-from tribel_lab import WEB, Web, check_business, isolated, platform
+from tribel_lab import WEB, Web, isolated, platform
 
 from rj_studio_ai.tribel import guide, guide_model, provision
 from rj_studio_ai.tribel.http import create_app
@@ -107,6 +107,7 @@ def test_first_salon(tmp_path, size):
         assert provision.provision_one(store)
         token = web.enter(user, company)
         assert web.request("context", token)["guide"]
+        web.request("guide/finish", token, {}, 409)
         web.request("guide/apply", token, {})
         web.request("guide/apply", token, {})
         business = web.request("business", token)
@@ -114,9 +115,9 @@ def test_first_salon(tmp_path, size):
         assert len(business["document"]["services"]) == size
         web.request("guide", token, None, 403)
         web.request("guide/apply", other, {}, 403)
-        web.request("guide/finish", token, {}, 409)
-        check_business(web, token)
+        assert business["guideApplied"] and not business["simulated"]
         web.request("guide/finish", token, {})
+        assert not web.request("business", token)["simulated"]
         assert not web.request("context", token).get("guide")
         web.request("guide/apply", token, {}, 403)
         returning = web.request("leave", token, {})["token"]
@@ -184,15 +185,18 @@ def test_verified_email_to_dashboard(tmp_path):
         p.reload()
         b.expect(p.locator(".board .done")).to_have_count(5)
         p.locator("[data-act=review]").first.click()
-        p.locator("[data-act=confirm]").click()
+        simulations = []
+        p.on("request", lambda r: simulations.append(r.url) if "/api/simulation" in r.url else None)
+        b.expect(p.locator(".board")).to_contain_text("Revisão")
+        p.get_by_role("button", name="Confirmar e abrir painel").click()
         p.locator("[data-check]").wait_for()
         assert provision.provision_one(store)
-        p.locator("[data-act=approve]").click(timeout=25000)
-        p.locator(".routine").wait_for()
+        p.locator(".routine").wait_for(timeout=25000)
+        assert p.url.endswith("#inicio") and not simulations
         b.capture("guided-home")
         p.reload()
         p.locator(".routine").wait_for()
-        assert p.locator("#guided").count() == 0
+        assert p.locator("#guided").count() == 0 and not simulations
 
 
 def test_incremental_catalog():

@@ -2276,3 +2276,18 @@ Resultados pontuais, sem garantia de acerto geral. Casos em docs/evals/V7.
 Pendente avaliação humana na homologação. Sem implantação em produção.
 Repetir em laboratório isolado com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+
+## CP67 · Da ficha ao Início
+
+Fluxo de conversa aprovado. A última etapa agora é Revisão. Confirmar a ficha
+aplica a configuração e abre o painel. A conclusão exige o recibo de aplicação
+da mesma revisão e a configuração completa. A simulação separada continua
+disponível e as proteções do WhatsApp não mudaram.
+
+O primeiro teste detectou que o Início ainda exibia a lista de preparação.
+Corrigido para empresas de homologação com aplicação registrada. O navegador
+verificou entrada direta, recarga e ausência de chamadas de simulação. Conferido
+que nenhuma aprovação foi criada. Passaram os 19 testes, Ruff, Prettier, JS
+e diff. Ativos locais conferidos. Sem publicação em produção.
+Repetir no laboratório isolado com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.

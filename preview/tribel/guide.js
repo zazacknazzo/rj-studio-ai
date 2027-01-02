@@ -22,7 +22,6 @@ export async function guide(company, live) {
     draft,
     busy = false,
     last = [],
-    proof,
     s = { v: Array(6).fill(false), log: [], pending: {} };
   const alive = () => live() && app.isConnected;
   const paths = {
@@ -64,7 +63,7 @@ export async function guide(company, live) {
     if (!modal.open) modal.showModal();
     modal.scrollTop = 0;
   }
-  const names = ["Sobre o salão", "Equipe", "Horários", "Serviços", "Atendimento", "Simulação"];
+  const names = ["Sobre o salão", "Equipe", "Horários", "Serviços", "Atendimento", "Revisão"];
   const current = () => s.v.findIndex((v) => !v);
   function dot(i) {
     const ok = s.v[i];
@@ -333,7 +332,7 @@ export async function guide(company, live) {
     if (i === 4) return "";
     if (s.log.at(-1)?.text && ([1, 2, 3].includes(i) || editing))
       return '<div class="linesForm"></div>';
-    if (i === 5) return btn("review", "Conferir e criar meu salão " + icon("next"), "primary");
+    if (i === 5) return btn("review", "Conferir ficha " + icon("next"), "primary");
 
     if (s.log.length) return "";
     return btn("example", "Usar um exemplo") + btn("help", "Por onde começo?");
@@ -433,7 +432,7 @@ export async function guide(company, live) {
     pop(
       "Ficha do salão",
       `<div class="review">${rows.map((v, k) => `<section><div class="key">${k === 0 ? "Salão" : names[k]}</div><div class="value">${v || "<small>A definir</small>"}</div>${tool("correct:" + k, "pencil", "Ajustar " + names[k])}</section>`).join("")}</div>
-    <footer class="reviewFoot">${done ? "<small>A simulação não envia mensagens nem faz reservas.</small>" : ""}<div>${btn("close", "Voltar", "quiet")}${done ? btn("confirm", "Criar salão e simular", "primary") : ""}</div></footer>`,
+    <footer class="reviewFoot"><div>${btn("close", "Voltar", "quiet")}${done ? btn("confirm", "Confirmar e abrir painel", "primary") : ""}</div></footer>`,
     );
     if (index != null)
       modal.querySelectorAll("section")[index]?.scrollIntoView({ block: "nearest" });
@@ -532,48 +531,14 @@ export async function guide(company, live) {
       busy = false;
     }
   }
-  async function rehearsal() {
-    panel("<h1>Preparando a simulação…</h1>");
+  async function openDashboard() {
+    panel("<h1>Preparando sua agenda…</h1>");
     await request("guide/apply", {});
     if (!alive()) return;
-    const b = await request("business");
-    if (!alive()) return;
-    if (b.simulated) return finish();
-    proof = await request("simulation", {
-      revision: b.revision,
-      scenario: "standard",
-      operation: uid(),
-    });
-    if (!alive()) return;
-    panel(`<div class="tiny">Primeiros passos · 6 de 6</div><h1>${esc(b.name)} em ação</h1>
- <p>Confira como ${esc(proof.assistant)} usaria a agenda. Este ensaio usa exemplos automáticos, sem mensagens externas ou reservas reais.</p>
- ${proof.steps.map((step) => `<div class="past you"><p>${esc(step.customer)}</p></div><div class="past">${mark}<p>${esc(step.body || "Encaminhar para a equipe")}</p></div>`).join("")}
- ${proof.canReview ? btn("approve", "Aprovar e abrir meu painel " + icon("next"), "primary") : ""}${btn("adjust", "Revisar configurações", "quiet")}`);
-  }
-  async function finish() {
     await request("guide/finish", {});
     if (alive()) {
       history.replaceState(null, "", "#inicio");
       refresh();
-    }
-  }
-  async function approve() {
-    if (busy || !proof?.canReview) return;
-    busy = true;
-    try {
-      const { id, revision, fingerprint } = proof;
-      await request("simulation/approve", {
-        id,
-        revision,
-        fingerprint,
-        operation: uid(),
-        reviewed: true,
-      });
-      if (alive()) await finish();
-    } catch (e) {
-      if (alive()) panel(esc(explain(e)) + btn("refresh", "Retomar", "primary"));
-    } finally {
-      busy = false;
     }
   }
   root.addEventListener("click", async (event) => {
@@ -635,7 +600,6 @@ export async function guide(company, live) {
       skip: begin,
       logView,
       review,
-      approve,
       refresh,
       confirm,
       adjust: () => {
@@ -650,7 +614,7 @@ export async function guide(company, live) {
   });
   if (company) {
     try {
-      await rehearsal();
+      await openDashboard();
     } catch (e) {
       if (alive())
         panel(

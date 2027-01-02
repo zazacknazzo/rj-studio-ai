@@ -117,7 +117,14 @@ def install(app, directory, token):
     @app.get("/api/business")
     def business_profile(req: Request):
         with scope(req) as view:
-            return business.onboarding(view)
+            info = business.onboarding(view)
+            if info["configured"] and not info["simulated"] and view.company.plan == "sandbox":
+                info["guideApplied"] = bool(
+                    view.db.execute(
+                        "SELECT 1 FROM company_events WHERE event='guide.apply' LIMIT 1"
+                    ).fetchone()
+                )
+            return info
 
     @app.post("/api/business")
     def business_publish(req: Request, form: business.Publish):

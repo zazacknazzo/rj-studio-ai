@@ -861,8 +861,12 @@ def install(app, directory, token, guide):
     @app.post("/api/guide/finish")
     def finish(req: Request):
         with open_view(directory, token(req), owner=True) as v:
-            if not guide.active(v.company) or not business.onboarding(v)["simulated"]:
+            if not guide.active(v.company) or not business.onboarding(v)["configured"]:
                 stale()
+            # Require the exact apply receipt. Never run configuration from this endpoint.
+            draft = guide.read(v.company.actor)
+            command = Confirm(operation=v.company.tenant, revision=draft["revision"])
+            v.once("guide.apply", command, stale)
             with closing(sqlite3.connect(guide.path)) as db:
                 db.execute("DELETE FROM drafts WHERE actor=?", (v.company.actor,))
                 db.commit()
