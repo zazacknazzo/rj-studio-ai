@@ -2237,3 +2237,18 @@ balões também em Chromium. 16 testes passaram, além de Ruff, JS e diff.
 Sem mudança de modelo ou publicação em produção. Pendente avaliação humana.
 Repetir em laboratório isolado com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+
+## CP65 · Conversar sem agendar
+
+A validação descartava escolhas de autonomia expressas como conversa em vez
+de resposta a dúvidas. Instruções inequívocas seguem direto à revisão. Para
+paráfrases o guia usa a intenção e o trecho da mensagem. Perguntas hipotéticas
+sobre a permissão não alteram a escolha. Mantidos nome, estilo e catálogo.
+A ficha indica que a equipe assume os agendamentos.
+
+Na prévia fictícia, ambas as frases diretas chegaram à revisão e duas
+paráfrases com modelo real preservaram o perfil. A hipótese ficou sem efeito.
+Repetir no laboratório isolado com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+Os 17 casos passaram em dois lotes após timeout ao abrir o WebKit móvel.
+Ruff, JS e diff limpos. Pendente avaliação humana. Produção inalterada.

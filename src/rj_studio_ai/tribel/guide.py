@@ -118,7 +118,7 @@ class SuggestedFacts(Details):
 
 
 class ModelAnswer(Form):
-    intent: Literal["consultar", "atualizar", "personalizar", "seguir"] = "atualizar"
+    intent: Literal["consultar", "atualizar", "personalizar", "seguir", "conversar"] = "atualizar"
     escolha_atendimento: text(300) | None = None
     facts: SuggestedFacts
     remove_services: list[Name] = Field(default_factory=list, max_length=30)
@@ -386,29 +386,34 @@ def reconcile(proposal, saved, message, previous=""):
     details.pop("profile", None)
     quote = (proposal.escolha_atendimento or "").strip().casefold()
     words = message.casefold()
-    if proposal.intent == "personalizar":
-        quote = words
-    if candidate and quote and quote in words:
+    grounded = bool(quote and quote in words)
+    if candidate and (grounded or proposal.intent == "personalizar"):
         old = prior.profile or prior.proposed
         candidate = candidate.model_copy()
         if candidate.assistant.casefold() not in words:
             candidate.assistant = old.assistant if old else "Lívia"
-        explicit = re.search(r"\b(?:só|apenas|somente)\s+respond\w*", words)
+        explicit = ONLY_DIALOGUE.search(words)
         if explicit and "?" not in words:
             candidate.rule = "answer"
-        allowed = bool(
-            explicit
-            or re.search(
-                {
-                    "answer": r"respond|respost|dúvida",
-                    "draft": r"rascunh|suger|sugest|revis",
-                    "confirm": r"confirm|aprova|autoriza",
-                }[candidate.rule],
-                quote,
+        allowed = (
+            (grounded or explicit)
+            and bool(
+                explicit
+                or re.search(
+                    {
+                        "answer": r"respond|respost|dúvida|convers|mensage|papo|falar|fale|atend",
+                        "draft": r"rascunh|suger|sugest|revis",
+                        "confirm": r"confirm|aprova|autoriza",
+                    }[candidate.rule],
+                    quote,
+                )
             )
-        ) and not re.search(r"\bnão\s+(?:agend|marc|confirm)|sem confirma", words)
+            and not re.search(r"\bnão\s+(?:agend|marc|confirm)|sem confirma", words)
+        )
         if re.search(r"\bnão (?:quero que (?:ela )?)?(?:agend|marc)|sem agendar", words):
-            candidate.rule = "answer" if explicit else "draft"
+            candidate.rule = (
+                "answer" if explicit or (allowed and candidate.rule == "answer") else "draft"
+            )
             allowed = True
         elif not allowed:
             candidate.rule = old.rule if old else "confirm"
@@ -433,6 +438,15 @@ PROFILE_QUESTION = (
 
 def reviewed(facts):
     a = facts.profile
+    if a.rule == "answer":
+        return Answer(
+            facts=facts,
+            action="review",
+            reply=(
+                f"{a.assistant} vai conversar com as clientes, sem marcar horários. "
+                "Os agendamentos ficam com a equipe. Vamos conferir a ficha?"
+            ),
+        )
     return Answer(
         facts=facts,
         action="review",
@@ -537,10 +551,47 @@ def continue_safely(prior):
     )
 
 
+def conversation_only(prior):
+    a = prior.profile or prior.proposed or Profile(assistant="Lívia", tone="neutra", rule="answer")
+    return reviewed(
+        prior.model_copy(
+            update={"profile": a.model_copy(update={"rule": "answer"}), "proposed": None}
+        )
+    )
+
+
+ONLY_DIALOGUE = re.compile(
+    r"\b(?:só|so|apenas|somente)\s+(?:(?:vai|pode|deve)\s+)?"
+    r"(?:respond\w*|(?:fal[ae]r?|convers[ae]r?)\b(?=\s+com\b|[,.;!?]|$)|"
+    r"(?:(?:com |d[oa]s? |n[oa]s? )?(?:as? |os? )?)(?:conversas?|mensage(?:m|ns)|papo)\b)"
+)
+
+
+# Only an unambiguous standalone instruction bypasses the interpreter.
+TALK_ONLY = re.compile(
+    r"(?:(?:prefiro|quero|gostaria de) que )?(?:ela )?"
+    r"(?:(?:pode|deve|vai) )?(?:só|so|somente|apenas) "
+    r"(?:(?:vai|pode|deve) )?"
+    r"(?:(?:falar?|fale|conversar?|converse)(?: com (?:a |as |o |os )?clientes?)?"
+    r"|respond(?:er|a)(?: dúvidas| duvidas)?)"
+)
+
+
 def ask(model, draft, message):
     prior = Facts.model_validate(draft["facts"])
     ready = all(prior.checks()[:4])
     short = message.strip().casefold().rstrip(".!? ")
+    hypothetical = "?" in message or bool(
+        re.match(r"^(?:e se|se ela|seria possível|como seria)\b", short)
+    )
+    if ready and hypothetical and ONLY_DIALOGUE.search(short):
+        return Answer(
+            facts=prior,
+            reply=(
+                "Nesse modo, a assistente conversa com as clientes e deixa os agendamentos "
+                "com a equipe. Para escolher essa opção, diga “só conversar”."
+            ),
+        )
     if ready and short in {
         "não",
         "nao",
@@ -567,24 +618,8 @@ def ask(model, draft, message):
                 reply=f"{name} pode marcar horários ou só responder dúvidas?",
             )
         return continue_safely(prior)
-    if (
-        ready
-        and re.fullmatch(
-            r"(?:(?:ela )?(?:pode |deve )?)?(?:só|somente|apenas) responder(?: dúvidas| duvidas)?",
-            short,
-        )
-        and "?" not in message
-    ):
-        a = (
-            prior.profile
-            or prior.proposed
-            or Profile(assistant="Lívia", tone="neutra", rule="answer")
-        )
-        return reviewed(
-            prior.model_copy(
-                update={"profile": a.model_copy(update={"rule": "answer"}), "proposed": None}
-            )
-        )
+    if ready and "?" not in message and TALK_ONLY.fullmatch(" ".join(short.split())):
+        return conversation_only(prior)
     if (
         ready
         and prior.proposed
@@ -624,8 +659,11 @@ def ask(model, draft, message):
 A configuração do salão está completa. Para um adjetivo isolado ou descrição livre
 (ex.: prestativa), use personalizar e preserve o nome escolhido. Se ainda não há
 nome use Lívia. Não confunda o nome da assistente com o de alguém da equipe.
-A pessoa fala sobre o comportamento da
-assistente.
+Para uma decisão só de conversar com clientes, sem reservar horários, use intent
+conversar, facts vazio e escolha_atendimento com a frase exata da mensagem atual.
+Isso inclui quando o dono assume a agenda e delega apenas o diálogo.
+Use consultar para perguntas e hipóteses. Se também mudar nome ou estilo, use
+personalizar com rule answer. Rascunhos para revisão humana são draft.
 Use personalizar para mudar nome, adjetivos ou permissões. Exemplo:
 "mais simpática e prestativa" substitui note por "Simpática, prestativa".
 "Só responder dúvidas" é uma ordem de mudar a regra para answer. Copie a
@@ -637,6 +675,15 @@ Retorne services e remove_services vazios. Para editar valores ou conferir servi
 oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o perfil."""
         raw = model(prompt, json.dumps(data, ensure_ascii=False))
         proposal = ModelAnswer.model_validate_json(raw)
+        if hypothetical and (
+            proposal.intent in {"conversar", "personalizar", "seguir"} or proposal.facts.profile
+        ):
+            return Answer(facts=prior, reply=proposal.reply)
+        if proposal.intent == "conversar":
+            quote = (proposal.escolha_atendimento or "").strip().casefold()
+            if ready and quote and quote in message.casefold() and "?" not in message:
+                return conversation_only(prior)
+            return Answer(facts=prior, reply=proposal.reply)
         if ready and proposal.intent == "seguir":
             return continue_safely(prior)
         if proposal.intent == "personalizar":
@@ -657,6 +704,17 @@ oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o p
         ):
             return reviewed(facts)
         answer = guide_reply(facts, prior, proposal.reply, message)
+        if (
+            ready
+            and prior.proposed
+            and answer.action == "profile"
+            and facts.proposed == prior.proposed
+            and previous == answer.reply
+        ):
+            answer.reply = (
+                "Qual opção você prefere? Posso só conversar sem agendar, "
+                "preparar rascunhos para a equipe ou agendar após confirmação."
+            )
         flags = facts.checks()
         if flags[0] and "?" not in message:
             if not flags[1] and not facts.team:

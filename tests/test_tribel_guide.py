@@ -501,3 +501,67 @@ def test_personality_does_not_start_rehearsal_or_rewrite_catalog():
             assert a.facts.profile.rule == ("answer" if "dúvidas" in msg else "draft")
             assert a.facts.profile.assistant == "Mariana"
             assert a.facts.profile.note == "Profissional, firme"
+
+
+def test_conversation_only_keeps_personality_and_ends_permission_step():
+    chosen = guide.Profile(
+        assistant="Lívia",
+        tone="formal",
+        rule="confirm",
+        note="Prestativa, profissional e acolhedora",
+    )
+    facts = guide.Facts(
+        salon="Flor",
+        city="Natal",
+        team=[dict(name="Ana", job="Cabelo")],
+        hours=dict(days=[2], start=540, end=1080),
+        services=[dict(name="Escova", cents=8000, minutes=40, people=["Ana"])],
+        proposed=chosen,
+    )
+    draft = dict(
+        facts=facts.model_dump(),
+        action="profile",
+        history=[dict(me=False, text=guide.preferences(facts).reply)],
+    )
+
+    def model(prompt, payload):
+        return json.dumps(
+            dict(
+                intent="conversar",
+                escolha_atendimento=json.loads(payload)["message"],
+                facts=dict(salon="Outro"),
+                reply="É uma opção.",
+            )
+        )
+
+    for message in (
+        "prefiro que ela só fale com a cliente",
+        "só vai falar com a cliente",
+        "ela pode apenas conversar com as clientes",
+        "só responder dúvidas",
+    ):
+        a = guide.ask(None, draft, message)
+        assert a.action == "review" and "sem marcar horários" in a.reply
+        assert a.facts.profile == chosen.model_copy(update={"rule": "answer"})
+        assert not a.facts.proposed and a.facts.checks() == [True] * 5 + [False]
+        assert guide.ask(None, dict(draft, facts=a.facts.model_dump()), message) == a
+    a = guide.ask(model, draft, "Os horários ficam comigo. Ela cuida das mensagens.")
+    assert a.facts.profile.rule == "answer" and a.facts.salon == "Flor"
+    assert guide.ask(model, draft, "E se ela só falar com a cliente?").facts == facts
+
+    def partial(prompt, payload):
+        return json.dumps(
+            dict(
+                intent="personalizar",
+                escolha_atendimento=None,
+                facts=dict(profile=chosen.model_dump()),
+                reply="Como prefere?",
+            )
+        )
+
+    for phrase in (
+        "os horários quem resolve sou eu, ela fica só com as conversas",
+        "prefiro que o agendamento fique comigo e ela cuide apenas das mensagens",
+    ):
+        assert guide.ask(partial, draft, phrase).facts.profile.rule == "answer"
+    assert guide.ask(partial, draft, "E se a agenda ficar comigo?").facts == facts

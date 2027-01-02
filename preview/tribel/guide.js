@@ -350,7 +350,7 @@ export async function guide(company, live) {
   }
   const rules = {
     confirm: "Agendar após confirmação da cliente",
-    answer: "Só responder dúvidas",
+    answer: "Conversar sem agendar",
     draft: "Preparar rascunhos para revisão",
   };
   function suggestTone() {
