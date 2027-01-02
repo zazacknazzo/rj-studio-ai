@@ -67,3 +67,23 @@ e o estado da Agenda. A redação das respostas é um dado fixo de teste.
 [Casos adicionais](../../../tests/test_tribel_simulation.py) cobrem V7-05 e
 a exigência de confirmação específica para operações destrutivas.
 O caso V7-09 fica fora da rodada de beleza e V7-08 usa o desconto excepcional.
+
+## Primeiro acesso por texto · CP66
+
+Usar uma conta fictícia nova por jornada. Em cada turno, comparar o histórico,
+a ficha e a próxima pergunta. A redação é livre. Reprovar afirmações de gravação
+externa, troca de papéis, permissão inferida de uma hipótese e perda de fatos.
+Não reutilizar as frases de avaliação nas instruções do modelo.
+
+| Caso | Jornada | Resultado esperado |
+| --- | --- | --- |
+| GUIA-01 | Estilo próprio, pergunta hipotética e decisão de deixar a agenda com o salão | Manter o estilo e aguardar decisão antes de registrar atendimento sem reservas |
+| GUIA-02 | Revisão humana de cada resposta, dúvida sobre maior autonomia, pedido de seguir como antes | Preservar rascunhos e explicar a alternativa |
+| GUIA-03 | Autorizar marcação após aceite da cliente e depois retirar essa autorização | Alterar apenas a permissão escolhida |
+| GUIA-04 | Informar equipe e horário juntos, dois preços e depois duas durações por referência | Associar preço, duração e profissional certos sem reconverter valores |
+| GUIA-05 | Corrigir preço e depois trocar só o nome da assistente | Preservar duração, equipe, personalidade e autonomia |
+| GUIA-06 | Reutilizar resposta curta após perguntas diferentes | Interpretar a última troca sem tratar qualquer concordância como autorização |
+
+A [suíte automatizada](../../../tests/test_tribel_guide.py) testa o contrato com
+respostas sintéticas. Na avaliação com modelo, registrar falhas e resultados
+agregados no handoff. O ensaio exige autorização de consumo e não usa canais reais.

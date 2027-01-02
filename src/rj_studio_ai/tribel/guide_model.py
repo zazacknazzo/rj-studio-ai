@@ -4,11 +4,11 @@ import json
 
 from fastapi import HTTPException
 
-from .guide import ModelAnswer
+from .guide import Dialogue, ModelAnswer
 
 
-def schema():
-    document = ModelAnswer.model_json_schema()
+def schema(output=ModelAnswer):
+    document = output.model_json_schema()
 
     def visit(node):
         if isinstance(node, list):
@@ -30,16 +30,25 @@ def schema():
 
 def structured(transport):
     def generate(prompt, message):
-        spec = dict(name="primeiro_acesso", strict=True, schema=schema())
+        data = json.loads(message)
+        writing = data.get("stage") == "redacao"
+        document = schema(Dialogue if writing else ModelAnswer)
+        if writing:
+            choices = ["dialogo", *data["pendencias"]]
+            if not data["pendencias"]:
+                choices.append("revisao")
+            if "servicos" in choices and data["facts"].get("services"):
+                choices.append("tempos")
+            document["properties"]["foco"] = {"type": "string", "enum": choices}
+        spec = dict(name="primeiro_acesso", strict=True, schema=document)
         request = dict(
-            model="gpt-4.1-mini",
+            model="gpt-5.4-mini",
             messages=[dict(role="system", content=prompt), dict(role="user", content=message)],
             store=False,
-            temperature=0.3,
+            reasoning_effort="low",
             response_format=dict(type="json_schema", json_schema=spec),
-            max_completion_tokens=1600,
+            max_completion_tokens=1600 if writing else 3200,
         )
-        data = json.loads(message)
         while True:
             request["messages"][1]["content"] = json.dumps(
                 data, ensure_ascii=False, separators=(",", ":")

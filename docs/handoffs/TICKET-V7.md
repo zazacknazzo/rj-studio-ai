@@ -2252,3 +2252,27 @@ Repetir no laboratório isolado com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
 Os 17 casos passaram em dois lotes após timeout ao abrir o WebKit móvel.
 Ruff, JS e diff limpos. Pendente avaliação humana. Produção inalterada.
+
+## CP66 · Interpretação e redação separadas no primeiro acesso
+
+A conversa por texto da homologação usa GPT-5.4 mini. O primeiro pedido
+interpreta a alteração e o segundo escreve a partir da ficha validada.
+O redator não pode fornecer mudanças de estado. A aplicação valida dados,
+evidência da escolha de autonomia, vínculos e revisão explícita antes de criar
+a empresa. Erro de validação admite uma correção por etapa. Falha do turno
+não persiste resultado parcial. Mantidos controles dos formulários e formatos
+numéricos. O transporte privado deve autorizar o modelo e reservar o custo
+de cada chamada separadamente. Duas chamadas aumentam latência e consumo.
+
+No comparativo sintético inicial, decisões indiretas ficaram pendentes e a
+redação antecipou etapas. GPT-5 mini não estava disponível. No primeiro
+ensaio em duas etapas houve divergência entre foco e dados já preenchidos.
+O esquema de redação agora restringe o foco ao estado validado. Na prévia
+final, a decisão de conversar sem agendar foi preservada após uma hipótese
+sobre reservas e uma troca de nome. Também foram exercitados casos de
+correção, mudança de autonomia e revisão de mensagens durante o desenvolvimento.
+Resultados pontuais, sem garantia de acerto geral. Casos em docs/evals/V7.
+19 testes passaram, incluindo Chromium e WebKit móvel. Ruff, JS e diff limpos.
+Pendente avaliação humana na homologação. Sem implantação em produção.
+Repetir em laboratório isolado com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.

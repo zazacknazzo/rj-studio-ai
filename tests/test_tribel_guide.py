@@ -12,6 +12,22 @@ from rj_studio_ai.tribel.http import create_app
 pytestmark = isolated
 
 
+def scripted(model):
+    """Split a synthetic turn into the two disjoint transport responses."""
+
+    def generate(prompt, payload):
+        combined = json.loads(model(prompt, payload))
+        writing = json.loads(payload).get("stage") == "redacao"
+        fields = (guide.Dialogue if writing else guide.ModelAnswer).model_fields
+        return json.dumps({k: v for k, v in combined.items() if k in fields})
+
+    return generate
+
+
+def ask_script(model, draft, message):
+    return guide.ask(scripted(model), draft, message)
+
+
 @pytest.mark.parametrize("size", [2, 300])
 def test_first_salon(tmp_path, size):
     with platform(tmp_path, samples=False) as store:
@@ -42,7 +58,7 @@ def test_first_salon(tmp_path, size):
         web.request("guide", web.login("semguia@luz.test"), None, 404)
         path = tmp_path / "guide"
         path.mkdir(mode=0o700)
-        service = guide.Guide(path, lambda a, b: json.dumps(result))
+        service = guide.Guide(path, scripted(lambda a, b: json.dumps(result)))
         app = create_app(store, web.settings, deliver=web.codes.__setitem__, onboarding=service)
         web.client = TestClient(app, base_url=WEB, headers={"Origin": WEB})
         user = web.login("ana@luz.test")
@@ -131,7 +147,8 @@ def test_model_input_only_receives_dialogue_and_draft():
         assert body["store"] is False and body["response_format"]["json_schema"]["strict"]
         assert "PRIVATE" not in str(body)
         assert "tools" not in body
-        return json.dumps(dict(reply="Oi!", facts={}))
+        fields = body["response_format"]["json_schema"]["schema"]["properties"]
+        return json.dumps(dict(reply="Oi!") if "reply" in fields else dict(facts={}))
 
     draft = dict(history=[], facts={}, actor="PRIVATE", email="PRIVATE")
     assert guide.ask(guide_model.structured(deliver), draft, "Oi").reply == "Oi!"
@@ -155,7 +172,7 @@ def test_verified_email_to_dashboard(tmp_path):
             profile=dict(assistant="Lívia", tone="neutra", rule="confirm"),
         ),
     )
-    service = guide.Guide(folder, lambda a, b: json.dumps(result))
+    service = guide.Guide(folder, scripted(lambda a, b: json.dumps(result)))
     with platform(tmp_path, samples=False) as store, browser(store, onboarding=service) as b:
         p = b.page
         p.goto(b.origin)
@@ -186,9 +203,7 @@ def test_incremental_catalog():
     )
 
     def change(services, removed=()):
-        proposal = guide.ModelAnswer(
-            reply="Certo", facts=dict(services=services), remove_services=list(removed)
-        )
+        proposal = guide.ModelAnswer(facts=dict(services=services), remove_services=list(removed))
         return guide.reconcile(proposal, saved, "2h30 e 40 min")
 
     partial = change(
@@ -222,7 +237,9 @@ def test_price_is_not_a_duration():
     def model(prompt, message):
         return json.dumps(
             dict(
-                reply="Qual o preço em centavos?",
+                reply="Quanto tempo levo em Corte e Escova?"
+                if "revisar" in json.loads(message)
+                else "Qual o preço em centavos?",
                 facts=dict(
                     services=[
                         dict(
@@ -240,7 +257,7 @@ def test_price_is_not_a_duration():
             )
         )
 
-    a = guide.ask(model, dict(facts={}, history=[]), "Corte (70) e Escova (45)")
+    a = ask_script(model, dict(facts={}, history=[]), "Corte (70) e Escova (45)")
     assert [(o.minutes, o.cents) for o in a.facts.services] == [(None, 7000), (None, 4500)]
     assert "Corte e Escova" in a.reply and "centavos" not in a.reply
 
@@ -251,7 +268,8 @@ def test_time_order_and_contextual_confirmation():
     def model(prompt, message):
         return json.dumps(
             dict(
-                reply="E os tempos?",
+                reply="Quanto dura cada serviço, Mechas e Corte, nessa ordem?",
+                foco="tempos",
                 facts=dict(
                     salon="Flor",
                     city="Santos",
@@ -261,23 +279,23 @@ def test_time_order_and_contextual_confirmation():
                         dict(name=name, reais=price, people=["Bia"])
                         for name, price in [("Mechas", 180), ("Corte", 60)]
                     ],
-                    profile=dict(assistant="Lívia", tone="formal", rule="draft"),
                 ),
             )
         )
 
-    first = guide.ask(model, draft, "Salão Flor, Santos. Bia faz mechas e corte.")
+    first = ask_script(model, draft, "Salão Flor, Santos. Bia faz mechas e corte.")
     assert first.facts.profile is None and first.action == "times"
     assert "Mechas e Corte" in first.reply
     draft.update(action=first.action, facts=first.facts.model_dump())
     assert guide.ordered_minutes(draft, "180 reais e 50") is None
     assert guide.ordered_minutes(draft, "40") is None
-    second = guide.ask(None, draft, "150 e 45")
+    second = ask_script(response("Como deve ser o atendimento?", foco="estilo"), draft, "150 e 45")
     assert second.action == "profile"
     assert [(o.cents, o.minutes) for o in second.facts.services] == [(18000, 150), (6000, 45)]
     draft.update(action=second.action, facts=second.facts.model_dump())
     draft["facts"]["proposed"] = dict(assistant="Lívia", tone="neutra", rule="confirm")
-    done = guide.ask(None, draft, "Sim, pode ser assim.")
+    draft["history"] = [dict(me=False, text="Posso agendar após confirmação da cliente?")]
+    done = ask_script(decision("confirm"), draft, "Sim, pode ser assim.")
     assert done.action == "review" and done.facts.profile.rule == "confirm"
 
     def hypothetical(prompt, message):
@@ -291,7 +309,7 @@ def test_time_order_and_contextual_confirmation():
         )
 
     draft.update(action=done.action, facts=done.facts.model_dump())
-    answer = guide.ask(hypothetical, draft, "E se eu tirar o corte?")
+    answer = ask_script(hypothetical, draft, "E se eu tirar o corte?")
     assert answer.facts == done.facts and answer.reply == "Você quer um exemplo?"
 
 
@@ -301,7 +319,9 @@ def test_history_fits_transport_without_dropping_new_turn():
         data = json.loads(json.loads(payload)["messages"][1]["content"])
         assert data["message"] == "Quanto custa?" and data["facts"]["salon"] == "Mar"
         assert len(data["recent"]) < 8 and data["recent"][-1]["text"] == "oi"
-        return json.dumps(dict(intent="consultar", reply="Oi!", facts={}))
+        return json.dumps(
+            dict(reply="Oi!") if "stage" in data else dict(intent="consultar", facts={})
+        )
 
     draft = dict(
         facts=dict(salon="Mar"),
@@ -312,7 +332,6 @@ def test_history_fits_transport_without_dropping_new_turn():
 
 def test_parentheses_recover_missing_price_without_inventing_time():
     proposal = guide.ModelAnswer(
-        reply="Certo",
         facts=dict(
             services=[
                 dict(name="Corte", minutes=30, trecho_duracao="30"),
@@ -339,7 +358,7 @@ def test_services_inside_chat(tmp_path):
             hours=dict(days=[2, 3], start=540, end=1080),
         ),
     )
-    service = guide.Guide(folder, lambda a, b: json.dumps(data))
+    service = guide.Guide(folder, scripted(lambda a, b: json.dumps(data)))
     with platform(tmp_path, samples=False) as store, browser(store, onboarding=service) as b:
         p = b.page
         p.goto(b.origin)
@@ -413,7 +432,7 @@ def test_team_hours_inside_chat(tmp_path, engine, width):
             raise guide.HTTPException(402, "Limite de teste.")
         return json.dumps(data)
 
-    service = guide.Guide(folder, respond)
+    service = guide.Guide(folder, scripted(respond))
     with (
         platform(tmp_path, samples=False) as store,
         browser(store, engine, width, height=820, onboarding=service) as b,
@@ -453,6 +472,29 @@ def test_team_hours_inside_chat(tmp_path, engine, width):
         b.expect(p.locator("[data-name]").last).to_have_value("Lara")
 
 
+def response(reply, **extra):
+    def respond(prompt, payload):
+        return json.dumps({"facts": {}, "reply": reply, **extra})
+
+    return respond
+
+
+def decision(rule):
+    def respond(prompt, payload):
+        data = json.loads(payload)
+        return json.dumps(
+            dict(
+                intent="personalizar",
+                foco="revisao",
+                escolha_atendimento=data["message"],
+                facts=dict(profile=dict(rule=rule)),
+                reply="Confira o que ficou combinado na ficha.",
+            )
+        )
+
+    return respond
+
+
 def test_personality_does_not_start_rehearsal_or_rewrite_catalog():
     draft = dict(
         facts=dict(
@@ -476,25 +518,33 @@ def test_personality_does_not_start_rehearsal_or_rewrite_catalog():
                     profile=dict(
                         assistant="Mariana",
                         tone="formal",
-                        rule="confirm",
                         note="Profissional, firme",
                     ),
                 ),
                 remove_services=["Corte"],
-                reply="Sou Mariana. Como posso ajudar?",
+                reply="Mariana pode marcar após a cliente confirmar?",
+                foco="permissao",
             )
         )
 
-    first = guide.ask(
+    first = ask_script(
         model, draft, "se apresente como mariana, ser extremamente profissional e dura"
     )
     assert first.action == "profile" and not first.facts.profile
     assert first.facts.proposed.assistant == "Mariana" and "Sou Mariana" not in first.reply
     assert first.facts.salon == "Aurora" and first.facts.services[0].name == "Corte"
     draft.update(facts=first.facts.model_dump())
-    assert guide.ask(None, draft, "sim").facts.profile.assistant == "Mariana"
+    draft["history"] = [dict(me=False, text=first.reply)]
+    assert ask_script(decision("confirm"), draft, "sim").facts.profile.assistant == "Mariana"
     for msg in ("eai?", "nada, avance", "não", "não", "pode só responder dúvidas"):
-        a = guide.ask(None, draft, msg)
+        interpret = (
+            decision("answer")
+            if "dúvidas" in msg
+            else response("Qual permissão?", intent="consultar")
+            if msg == "eai?"
+            else response("Pode conferir.", intent="seguir")
+        )
+        a = ask_script(interpret, draft, msg)
         draft.update(facts=a.facts.model_dump(), action=a.action)
         if msg != "eai?":
             assert a.action == "review"
@@ -524,15 +574,13 @@ def test_conversation_only_keeps_personality_and_ends_permission_step():
         history=[dict(me=False, text=guide.preferences(facts).reply)],
     )
 
+    seen = []
+
     def model(prompt, payload):
-        return json.dumps(
-            dict(
-                intent="conversar",
-                escolha_atendimento=json.loads(payload)["message"],
-                facts=dict(salon="Outro"),
-                reply="É uma opção.",
-            )
-        )
+        data = json.loads(payload)
+        seen.append(data["message"])
+        assert data["recent"] == draft["history"]
+        return decision("answer")(prompt, payload)
 
     for message in (
         "prefiro que ela só fale com a cliente",
@@ -540,28 +588,86 @@ def test_conversation_only_keeps_personality_and_ends_permission_step():
         "ela pode apenas conversar com as clientes",
         "só responder dúvidas",
     ):
-        a = guide.ask(None, draft, message)
-        assert a.action == "review" and "sem marcar horários" in a.reply
+        a = ask_script(model, draft, message)
+        assert seen[-1] == message
+        assert a.action == "review" and "Confira" in a.reply
         assert a.facts.profile == chosen.model_copy(update={"rule": "answer"})
         assert not a.facts.proposed and a.facts.checks() == [True] * 5 + [False]
-        assert guide.ask(None, dict(draft, facts=a.facts.model_dump()), message) == a
-    a = guide.ask(model, draft, "Os horários ficam comigo. Ela cuida das mensagens.")
+        assert ask_script(model, dict(draft, facts=a.facts.model_dump()), message) == a
+    a = ask_script(model, draft, "Os horários ficam comigo. Ela cuida das mensagens.")
     assert a.facts.profile.rule == "answer" and a.facts.salon == "Flor"
-    assert guide.ask(model, draft, "E se ela só falar com a cliente?").facts == facts
-
-    def partial(prompt, payload):
-        return json.dumps(
-            dict(
-                intent="personalizar",
-                escolha_atendimento=None,
-                facts=dict(profile=chosen.model_dump()),
-                reply="Como prefere?",
-            )
-        )
+    hypothesis = response(
+        "Isso preserva sua agenda.", intent="consultar", facts={"profile": {"rule": "answer"}}
+    )
+    assert ask_script(hypothesis, draft, "E se ela só falar com a cliente?").facts == facts
+    assert ask_script(hypothesis, draft, "E se a agenda ficar comigo?").facts == facts
 
     for phrase in (
         "os horários quem resolve sou eu, ela fica só com as conversas",
         "prefiro que o agendamento fique comigo e ela cuide apenas das mensagens",
     ):
-        assert guide.ask(partial, draft, phrase).facts.profile.rule == "answer"
-    assert guide.ask(partial, draft, "E se a agenda ficar comigo?").facts == facts
+        assert ask_script(model, draft, phrase).facts.profile.rule == "answer"
+
+
+def test_same_text_different_context_and_untrusted_permission():
+    profile = dict(assistant="Malu", tone="formal", note="Breve", rule="draft")
+    draft = dict(facts=dict(proposed=profile), history=[])
+    seen = []
+
+    def contextual(prompt, payload):
+        data = json.loads(payload)
+        if not data.get("stage"):
+            seen.append(data["message"])
+        if data["recent"][-1]["text"] == "Quem atende?":
+            return response("Certo, qual é o nome?", intent="consultar")(prompt, payload)
+        return response(
+            "Certo.",
+            intent="personalizar",
+            escolha_atendimento=data["message"],
+            facts=dict(profile=dict(rule="answer")),
+        )(prompt, payload)
+
+    for question, expected in (("Quem atende?", False), ("Ela só conversa?", True)):
+        draft["history"] = [dict(me=False, text=question)]
+        a = ask_script(contextual, draft, "isso")
+        assert bool(a.facts.profile) == expected
+    assert seen == ["isso", "isso"]
+    invalid = response(
+        "Pronto",
+        intent="personalizar",
+        escolha_atendimento="pode marcar",
+        facts=dict(profile=dict(rule="confirm")),
+    )
+    with pytest.raises(guide.HTTPException) as err:
+        ask_script(invalid, draft, "mais próxima das pessoas")
+    assert err.value.status_code == 502 and draft["facts"] == dict(proposed=profile)
+
+
+def test_voice_has_only_validated_facts_and_no_write_capability():
+    stages = []
+
+    def interpret_and_write(prompt, payload):
+        data = json.loads(payload)
+        stages.append(data.get("stage"))
+        if "stage" not in data:
+            return json.dumps(
+                dict(
+                    facts=dict(
+                        services=[dict(name="Escova", reais=60, minutes=60, trecho_duracao="60")]
+                    )
+                )
+            )
+        assert data["facts"]["services"][0]["minutes"] is None
+        assert data["facts"]["services"][0]["reais"] == 60
+        return json.dumps(dict(reply="Quanto tempo dura a escova?", foco="tempos"))
+
+    a = guide.ask(interpret_and_write, dict(facts={}, history=[]), "Escova (60)")
+    assert stages == [None, "redacao"] and a.action == "times"
+
+    def inject(prompt, payload):
+        if "stage" not in json.loads(payload):
+            return json.dumps(dict(intent="consultar", facts={}))
+        return json.dumps(dict(reply="Feito", facts=dict(profile=dict(rule="confirm"))))
+
+    with pytest.raises(guide.HTTPException):
+        guide.ask(inject, dict(facts={}, history=[]), "Oi")
