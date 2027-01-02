@@ -55,6 +55,17 @@ class SMTP(Form):
                 raise OSError("Falha de entrega")
 
 
+class FirstAccess(Form):
+    account_cents: int = Field(strict=True, ge=3, le=100000)
+    monthly_cents: int = Field(strict=True, ge=3, le=1000000)
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.account_cents > self.monthly_cents:
+            raise ValueError("Confira os limites do primeiro acesso.")
+        return self
+
+
 class Settings(Form):
     hook_origin: str | None = Field(
         default=None, max_length=255, pattern=r"^https://[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$"
@@ -70,10 +81,17 @@ class Settings(Form):
     mail_per_day: int = Field(default=80, ge=1, le=10000)
     max_companies: int = Field(default=100, ge=1, le=10000)
     registrations: bool = False
+    first_access: FirstAccess | None = None
 
     @model_validator(mode="after")
     def check(self):
         validate_origin(self.origin)
+        if self.first_access and not (
+            self.registrations
+            and self.origin.startswith("https:")
+            and (self.google_client_id or self.smtp)
+        ):
+            raise ValueError("O primeiro acesso exige cadastro, HTTPS e login configurado.")
         if self.hook_origin and self.hook_origin == self.origin:
             raise ValueError("Separe o endereço de webhook do aplicativo.")
         if self.verify_accounts and not self.hook_origin:

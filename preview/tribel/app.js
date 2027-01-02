@@ -104,7 +104,7 @@ async function render() {
     ) {
       const { guide } = await import("./guide.js");
       if (!live()) return;
-      const cleanup = await guide(scope === "company", live);
+      const cleanup = await guide(scope === "company", live, data.guideLive);
       if (live()) leave = cleanup || leave;
       else cleanup?.();
       return;

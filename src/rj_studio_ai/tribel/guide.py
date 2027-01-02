@@ -1,4 +1,4 @@
-"""Opt-in first access for the isolated salon rehearsal."""
+"""Opt-in first access for salons."""
 
 import json
 import re
@@ -720,7 +720,7 @@ def configure(v, draft):
 
 
 class Guide:
-    """One private store per installation. Only enabled by the lab entry point."""
+    """One private store per installation."""
 
     def __init__(self, folder, model):
         private_dir(folder)
@@ -742,6 +742,9 @@ class Guide:
             else dict(revision=0, history=[], facts={}, checks=[False] * 6)
         )
 
+    def respond(self, actor, draft, message):
+        return ask(self.model, draft, message)
+
     def active(self, m):
         if (
             m.role != "owner"
@@ -752,6 +755,14 @@ class Guide:
         ):
             return False
         draft = self.read(m.actor)
+        if draft.get("target") == m.tenant and not draft.get("company"):
+            # Recover if PostgreSQL committed before the local receipt was written.
+            with closing(sqlite3.connect(self.path)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                if draft != self.read(m.actor, db):
+                    stale()
+                draft["company"] = m.tenant
+                self.save(db, m.actor, draft)
         return draft.get("company") == m.tenant
 
     def save(self, db, actor, data):
@@ -788,7 +799,7 @@ def install(app, directory, token, guide):
         draft = guide.read(actor)
         if draft["revision"] != form.revision or draft.get("company"):
             stale()
-        answer = ask(guide.model, draft, form.message)
+        answer = guide.respond(actor, draft, form.message)
         return record(req, actor, draft, answer, form.message)
 
     @app.post("/api/guide/setup")
@@ -838,9 +849,16 @@ def install(app, directory, token, guide):
             draft = guide.read(actor, db)
             if draft["revision"] != form.revision or not all(draft["checks"][:5]):
                 stale()
+            # Persist a server-chosen tenant id before crossing the database boundary.
+            draft.setdefault("target", uuid4().hex)
+            guide.save(db, actor, draft)
+            db.execute("BEGIN IMMEDIATE")
+            if draft != guide.read(actor, db):
+                stale()
             company = directory.signup(
                 token(req),
                 Signup(operation=form.operation, name=draft["facts"]["salon"], vertical="beleza"),
+                prepared_id=draft["target"],
             )
             draft["company"] = company["id"]
             guide.save(db, actor, draft)

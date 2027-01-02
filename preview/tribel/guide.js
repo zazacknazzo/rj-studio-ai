@@ -1,7 +1,7 @@
 import { setupLines } from "./setup-lines.js";
 import { serviceLines } from "./service-sheet.js";
 import { main, request, logout, refresh, explain, mark, uid } from "./ui.js";
-export async function guide(company, live) {
+export async function guide(company, live, connected) {
   document.body.className = "guest onboarding";
   main.innerHTML = '<div id="guided"></div>';
   const root = main.firstChild.attachShadow({ mode: "open" });
@@ -287,7 +287,7 @@ export async function guide(company, live) {
  <div id="prompt">${starting ? "Me conta um pouco<br>do <em>seu salão?</em>" : esc(ask)}</div>
  ${starting ? '<p class="detail">Pode começar pelo nome ou me contar como é um dia por aí.</p>' : ""}
  <div class="answers">${actions}</div>
-<form class="composer"><textarea id="say" aria-labelledby="prompt" aria-label="Mensagem para Lívia" rows="1" maxlength="1800" placeholder="Mensagem para a Lívia…"></textarea><div class="tools">${i === 5 ? "<span></span>" : btn("review", "Ver resumo", "quiet")}<div class="row"><button class="send" aria-label="Enviar mensagem" disabled>${icon("up")}</button></div></div></form><small>Homologação · IA da OpenAI · Use apenas dados fictícios</small></div></section></div></div>`;
+<form class="composer"><textarea id="say" aria-labelledby="prompt" aria-label="Mensagem para Lívia" rows="1" maxlength="1800" placeholder="Mensagem para a Lívia…"></textarea><div class="tools">${i === 5 ? "<span></span>" : btn("review", "Ver resumo", "quiet")}<div class="row"><button class="send" aria-label="Enviar mensagem" disabled>${icon("up")}</button></div></div></form><small>${connected ? "IA da OpenAI · Evite dados de clientes e senhas" : "Homologação · IA da OpenAI · Use apenas dados fictícios"}</small></div></section></div></div>`;
     attachSheet();
     let delay = 0;
     for (const el of root.querySelectorAll(".board .fresh .dot")) {
@@ -499,7 +499,7 @@ export async function guide(company, live) {
       $("#say").oninput();
       if (e.message === "402") {
         pop(
-          "Limite de IA da homologação",
+          connected ? "Limite do primeiro acesso" : "Limite de IA da homologação",
           `<p>${esc(explain(e))}</p>${btn("close", "Voltar à conversa", "primary")}`,
         );
         return;

@@ -2291,3 +2291,29 @@ que nenhuma aprovação foi criada. Passaram os 19 testes, Ruff, Prettier, JS
 e diff. Ativos locais conferidos. Sem publicação em produção.
 Repetir no laboratório isolado com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+
+## CP68 · Primeiro acesso conectado e limites da IA
+
+Cadastro de salão habilitável após identidade verificada pelo Google ou
+por e-mail. A ficha confirmada abre o painel e pode ser retomada mesmo
+com interrupção entre a criação da empresa e o recibo local. Nenhum novo
+plano. O perfil conectado exige limites explícitos por conta e por mês da
+instalação. A Administração mostra o custo estimado em dólares e separa
+a operação do canal. Ver ADR 0074 e instruções em tribel-linux-v7.md.
+
+No laboratório isolado, duas empresas fictícias cadastradas pelos dois
+meios passaram pela aprovação separada, com números próprios e o mesmo
+contato e identificadores de evento. Entregas isoladas no simulador YCloud,
+com autoridade local e modelo simulado. Nenhuma ativação externa.
+O primeiro ensaio detectou uma pausa inválida no provedor simulado.
+O teste de inicialização em processo separado exigiu disponibilizar a
+credencial descartável do cluster no caminho local previsto. Corrigidas
+as condições de teste, passaram 131 casos, mais os dez de primeiro acesso
+repetidos com o limite cumulativo por conta. Passaram 12 controles do
+pacote, validação da composição, Ruff, Prettier, sintaxe e diff.
+
+Reproduzir em ambiente descartável com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -ra tests/test_tribel_{first_access,guide,login,channels,costs,visit_cycle,activation,runtime}.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame tests/test_tribel_surface.py::test_first_access_and_pwa tests/test_tribel_surface.py::test_bootstrap_exposes_only_the_current_product tests/test_tribel_admin_ui.py::test_admin_separates_unsettled_from_accounted_usage`.
+Próxima etapa autorizada para o piloto, conferir o pacote Linux e a mesma
+estrutura antes da troca. Entrega de e-mail a destinatários externos e
+segundo canal real não comprovados. Preservar o estado de cada canal.

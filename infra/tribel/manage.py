@@ -31,6 +31,7 @@ FILES = {
     "compose.yaml",
     "connected.yaml",
     "watch.yaml",
+    "guide.yaml",
     "Caddyfile",
     "private.caddy",
     "internet.caddy",
@@ -573,6 +574,11 @@ def handle(state, rev, task, args):
     prefix = ["compose", "--env-file", "/dev/null", "--project-name", project, "-f", "compose.yaml"]
     if online:
         prefix.extend(["-f", "connected.yaml"])
+    if json.loads((state / "web.json").read_bytes()).get("first_access") is not None:
+        require(online)
+        private(state / "model")
+        private(state / "guide", APP, folder=True)
+        prefix.extend(["-f", "guide.yaml"])
     watch = os.path.lexists(state / "watch-enabled")
     if watch:
         private(state / "watch-enabled", 0)

@@ -247,16 +247,42 @@ function syncFilter(input, route) {
   history.replaceState(null, "", "#" + route + (key ? "/" + key : ""));
   return key;
 }
+function firstAccess(d, key) {
+  const meter = d.firstAccess;
+  if (!meter) return "";
+  const list = meter.usage.filter((row) => !key || row.tenant === key);
+  const usd = (amount) =>
+    "US$ " + amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  return `<section class="panel"><h2>Primeiro acesso</h2>${rows({
+    "Comprometido no mês": usd(sum(list, "nano_usd") / 1e9),
+    "Limite por conta": usd(meter.account / 100),
+    ...(key
+      ? {}
+      : {
+          "Limite mensal total": usd(meter.monthly / 100),
+          "Ainda sem empresa": usd(
+            sum(
+              list.filter((row) => !row.tenant),
+              "nano_usd",
+            ) / 1e9,
+          ),
+        }),
+    Chamadas: sum(list, "calls"),
+    "A conferir": sum(list, "pending"),
+  })}<small>Estimativa em dólares, incluindo reservas sem confirmação. O WhatsApp tem orçamento separado.</small></section>`;
+}
 function usage(d, ref) {
   main.innerHTML =
     top("Uso de IA") +
     `<div class="filters searchbar">${businessPick(d, ref)}</div>
        <div class="kpis money" id="totals"></div>
        <small>Valores em reais no mês de Brasília. O custo comprometido inclui tentativas sem acerto. Uma reserva é um limite estimado por chamada.</small>
+       <div id="first-access-cost"></div>
        ${listing("models", "Por empresa e modelo")}`;
   const input = $("[name=company]");
   function draw() {
     const key = syncFilter(input, "consumo");
+    $("#first-access-cost").innerHTML = firstAccess(d, key);
     const list = key ? cost(d, key) : d.usage;
     const value = (k) => precision(sum(list, k));
     $("#totals").innerHTML =

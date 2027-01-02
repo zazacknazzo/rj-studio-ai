@@ -209,10 +209,13 @@ def dashboard(directory, token):
         )
 
 
-def install(app, directory, token):
+def install(app, directory, token, guide=None):
     @app.get("/api/tribel")
     def panel(req: Request):
-        return dashboard(directory, token(req))
+        result = dashboard(directory, token(req))
+        if guide is not None:
+            result["firstAccess"] = guide.stats()
+        return result
 
     @app.post("/api/tribel/plan")
     def plan(req: Request, form: Plan):

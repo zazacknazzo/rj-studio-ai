@@ -183,7 +183,7 @@ class Directory:
                 trusted=self.trusted(db, user, device),
             )
 
-    def signup(self, token, form):
+    def signup(self, token, form, *, prepared_id=None):
         if not self.settings.registrations or self.store.draining():
             forbidden()
         with self.session(token, "identity") as (db, user):
@@ -228,7 +228,7 @@ class Directory:
                 is None
             ):
                 invalid("Escolha um segmento disponível.")
-            key = uuid4().hex
+            key = prepared_id or uuid4().hex
             db.execute(
                 """INSERT INTO tenants(id,name,creator,vertical,plan,state,onboarding_key)
                     VALUES (%s,%s,%s,%s,'sandbox','pending',%s)""",

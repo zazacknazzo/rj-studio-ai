@@ -210,3 +210,33 @@ origem e [conferência independente](../decisions/0072-conferencia-da-origem.md)
 - Uma operação `reverted` não exige observação do servidor antigo. Ela mantém
   o novo destino bloqueado. Em nenhum caso apagar arquivos para tentar uma
   segunda promoção.
+
+## Cadastro guiado com IA
+
+Somente no perfil conectado e com autorização de publicação e gasto.
+
+1. Conferir identidade Google, origem HTTPS e remetente SMTP. Testar a
+   entrega em uma caixa autorizada antes de anunciar acesso por e-mail.
+   O provedor pode restringir destinatários. Conferir o plano de preparação,
+   as vagas e o segmento de beleza. Guardar a edição anterior de web.json
+   em local privado fora do repositório.
+2. Preparar uma única vez o diretório persistente guide da instalação,
+   dono e grupo 10001 e modo 0700. Conferir a chave model já instalada.
+   O arquivo guide.yaml monta a chave em leitura e o diretório de trabalho
+   exclusivamente no serviço web adicionalmente ao uso da chave pelo worker.
+   Nenhum valor de credencial entra no pacote ou no navegador.
+3. Em web.json com modo 0600, configurar registrations como verdadeiro e
+   first_access com account_cents e monthly_cents inteiros positivos em
+   centavos de dólar, conforme autorização. Conferir o preço de
+   [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+   e os limites da conta do provedor antes de habilitar. O valor é uma
+   estimativa de uso de tokens com preço padrão, sem conversão de moeda.
+4. Seguir a manutenção deste documento. Verificar a sondagem, os dois
+   métodos de login configurados, a recusa de /api/guide sem sessão e o
+   estado dos canais. Conferir Uso de IA na Administração Tribel. Quando o
+   custo é incerto, a reserva permanece contabilizada até a virada do mês.
+5. Para fechar o cadastro, remover first_access e desligar registrations
+   na janela de manutenção. Conservar o diretório, inclusive em reversão.
+   Rascunhos em andamento precisam da mesma instalação para retomar.
+   As cópias de PostgreSQL não incluem esse arquivo. Em perda do diretório,
+   manter novos cadastros fechados e reconciliar os gastos antes de reabrir.

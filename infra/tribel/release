@@ -18,9 +18,9 @@ docker run --rm --read-only --network none --cap-drop ALL "$img" schema > "$out/
 docker image save "$img" | gzip -1 > "$out/tribel.tar.gz"
 printf '%s\n' "$rev" > "$out/REVISION"
 cd "$out"
-for name in compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh; do
+for name in compose.yaml connected.yaml guide.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh; do
   install -m 644 "$tmp/$name" "$name"
 done
 install -m 644 "$tmp/source/src/rj_studio_ai/tribel/source_files.py" witness.py
-sha256sum IMAGE REVISION SCHEMA.json tribel.tar.gz compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh witness.py > SHA256SUMS
+sha256sum IMAGE REVISION SCHEMA.json tribel.tar.gz compose.yaml connected.yaml guide.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh witness.py > SHA256SUMS
 sha256sum SHA256SUMS

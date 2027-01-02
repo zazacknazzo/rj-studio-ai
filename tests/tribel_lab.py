@@ -397,9 +397,13 @@ class Line:
         )
 
     def setup(self, idx=1, vertical="beleza", confirm=True):
+        tenant, user = self.web.signup(f"equipe{idx}@loja.test", f"Loja {idx}", vertical)
+        self.connect(tenant, user, idx, confirm)
+        return tenant, user
+
+    def connect(self, tenant, user, idx, confirm=True):
         import secrets
 
-        tenant, user = self.web.signup(f"equipe{idx}@loja.test", f"Loja {idx}", vertical)
         self.users[tenant] = user
         details = self.keys[tenant] = dict(
             number="+1555000100" + str(idx),
@@ -412,7 +416,6 @@ class Line:
         if confirm:
             self.emit(tenant, text=line["challenge"], peer=details["verifier"])
             assert self.web.request("channel", user)["state"] == "verified"
-        return tenant, user
 
     def emit(
         self,

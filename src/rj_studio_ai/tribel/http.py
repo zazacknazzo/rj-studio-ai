@@ -128,6 +128,10 @@ class BrowserPolicy:
 
 
 def create_app(store, settings, *, deliver=None, keys=None, provider=None, onboarding=None):
+    if settings.first_access:
+        from .guide_live import LiveGuide
+
+        onboarding = LiveGuide(settings.first_access)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     app.add_middleware(BrowserPolicy, origin=settings.origin)
     login = Login(store, settings, deliver=deliver, keys=keys)
@@ -192,12 +196,19 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None, onboa
     @app.get("/api/account")
     def account(req: Request):
         info = directory.home(token(req), req.cookies.get(DEVICE))
+        if settings.first_access:
+            info["verticals"] = [v for v in info["verticals"] if v["code"] == "beleza"]
         if onboarding and guide.eligible(info):
+            info["guideLive"] = bool(settings.first_access)
             info["guide"] = True
         return info
 
     @app.post("/api/account/signup")
     def signup(req: Request, form: Signup):
+        if settings.first_access and (
+            form.vertical != "beleza" or guide.eligible(directory.home(token(req)))
+        ):
+            raise HTTPException(403, "Conclua o primeiro acesso pela conversa.")
         return directory.signup(token(req), form)
 
     @app.post("/api/account/enter")
@@ -242,6 +253,7 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None, onboa
                 segment=member.vertical_name,
             )
             if onboarding and onboarding.active(member):
+                result["guideLive"] = bool(settings.first_access)
                 result["guide"] = True
             if member.preview:
                 result.update(preview=True)
@@ -254,7 +266,7 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None, onboa
     surface.install(app)
     workspace.install(app, directory, token)
     cases.install(app, directory, token)
-    platform.install(app, directory, token)
+    platform.install(app, directory, token, onboarding if settings.first_access else None)
     observe.install(app, directory, token)
     channels.install(app, directory, token, provider)
     inbox.install(app, directory, token)

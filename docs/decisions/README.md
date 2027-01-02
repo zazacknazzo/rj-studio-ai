@@ -70,3 +70,5 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0071 · Pacote Linux da plataforma](0071-pacote-linux-v7.md)
 - [0072 · Conferência da origem](0072-conferencia-da-origem.md)
 - [0073 · Contexto do atendimento](0073-contexto-do-atendimento.md)
+
+- [0074 · Primeiro acesso antes de existir empresa](0074-primeiro-acesso.md)
