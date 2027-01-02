@@ -276,6 +276,7 @@ def test_time_order_and_contextual_confirmation():
     assert second.action == "profile"
     assert [(o.cents, o.minutes) for o in second.facts.services] == [(18000, 150), (6000, 45)]
     draft.update(action=second.action, facts=second.facts.model_dump())
+    draft["facts"]["proposed"] = dict(assistant="Lívia", tone="neutra", rule="confirm")
     done = guide.ask(None, draft, "Sim, pode ser assim.")
     assert done.action == "review" and done.facts.profile.rule == "confirm"
 
@@ -358,7 +359,16 @@ def test_services_inside_chat(tmp_path):
             dict(name="Manicure", cents=4590, minutes=40, people=["Lara"]),
         ]
         p.reload()
-        p.locator('[data-act="agree"]').wait_for()
+        box = p.locator("#say")
+        b.expect(box).to_have_value("")
+        box.fill("Quero que seja")
+        p.get_by_role("button", name="Profissional", exact=True).click()
+        p.get_by_role("button", name="Direta", exact=True).click()
+        b.expect(box).to_have_value("Quero que seja profissional, direta")
+        p.locator('[data-act="review"]').first.click()
+        b.expect(p.locator(".review .item")).to_have_count(2)
+        p.locator('[data-act="correct:4"]').click()
+        b.expect(box).to_have_value("Quero que seja profissional, direta")
         p.locator('[data-act="edit:3"]').first.click()
         b.expect(p.locator(".lineItems .lineGrid")).to_have_count(2)
         p.locator(".lineItems input").first.evaluate("""el=>{
@@ -441,3 +451,53 @@ def test_team_hours_inside_chat(tmp_path, engine, width):
             p.locator("[data-act=progress]").click()
         p.locator('[data-act="edit:1"]:visible').first.click()
         b.expect(p.locator("[data-name]").last).to_have_value("Lara")
+
+
+def test_personality_does_not_start_rehearsal_or_rewrite_catalog():
+    draft = dict(
+        facts=dict(
+            salon="Aurora",
+            city="Recife",
+            team=[dict(name="Ana", job="Cabelo")],
+            hours=dict(days=[1, 2, 3, 4], start=540, end=1080),
+            services=[dict(name="Corte", cents=5000, minutes=60, people=["Ana"])],
+        ),
+        action="profile",
+        history=[],
+    )
+
+    def model(prompt, payload):
+        return json.dumps(
+            dict(
+                intent="personalizar",
+                escolha_atendimento=json.loads(payload)["message"],
+                facts=dict(
+                    salon="Outro",
+                    profile=dict(
+                        assistant="Mariana",
+                        tone="formal",
+                        rule="confirm",
+                        note="Profissional, firme",
+                    ),
+                ),
+                remove_services=["Corte"],
+                reply="Sou Mariana. Como posso ajudar?",
+            )
+        )
+
+    first = guide.ask(
+        model, draft, "se apresente como mariana, ser extremamente profissional e dura"
+    )
+    assert first.action == "profile" and not first.facts.profile
+    assert first.facts.proposed.assistant == "Mariana" and "Sou Mariana" not in first.reply
+    assert first.facts.salon == "Aurora" and first.facts.services[0].name == "Corte"
+    draft.update(facts=first.facts.model_dump())
+    assert guide.ask(None, draft, "sim").facts.profile.assistant == "Mariana"
+    for msg in ("eai?", "nada, avance", "não", "não", "pode só responder dúvidas"):
+        a = guide.ask(None, draft, msg)
+        draft.update(facts=a.facts.model_dump(), action=a.action)
+        if msg != "eai?":
+            assert a.action == "review"
+            assert a.facts.profile.rule == ("answer" if "dúvidas" in msg else "draft")
+            assert a.facts.profile.assistant == "Mariana"
+            assert a.facts.profile.note == "Profissional, firme"

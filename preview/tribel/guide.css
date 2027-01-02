@@ -2449,3 +2449,153 @@ dialog p {
     }
   }
 }
+
+.guide .composer:has(.toneHints) {
+  margin-top: 16px;
+}
+@media (max-width: 480px) {
+  .toneHints button:nth-child(3) {
+    display: none;
+  }
+}
+.toneHints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 9px 4px 5px;
+}
+.toneHints button {
+  color: #366854;
+  border: 1px solid #dbeae1;
+  border-radius: 20px;
+  font: 450 12px/1.3 var(--font);
+  padding: 5px 9px;
+  gap: 4px;
+}
+.toneHints .ic {
+  width: 11px;
+  height: 11px;
+  color: var(--green);
+}
+.toneHints button:hover:not(:disabled) {
+  background: #eef8f1;
+  border-color: #add6bb;
+}
+.toneHints button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+dialog:has(.review) {
+  width: min(590px, 95vw);
+  padding: 0 24px;
+  scroll-padding: 64px 0 120px;
+}
+dialog:has(.review) > .row {
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 16px 0 10px;
+  z-index: 1;
+}
+dialog:has(.review) > .row .tool {
+  width: 32px;
+  height: 32px;
+}
+.review {
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.review section {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr) 32px;
+  gap: 12px;
+  padding: 16px 0;
+  align-items: start;
+}
+.review .key,
+.review small,
+.reviewFoot small {
+  font-size: 12.5px;
+  color: #526d61;
+  display: block;
+}
+.review .key {
+  padding-top: 2px;
+}
+.review .value {
+  display: grid;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.review strong,
+.review b {
+  font-weight: 560;
+}
+.review section:first-child strong {
+  color: var(--pine);
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+.review .tool {
+  width: 32px;
+  height: 32px;
+  margin-top: -6px;
+}
+.review .item {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.review .item span,
+.review .permission {
+  color: #48665a;
+  font-size: 13px;
+}
+.review .item b {
+  min-width: 72px;
+  text-align: right;
+}
+.review .item + .item {
+  border-top: 1px solid #eef3ef;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.reviewFoot {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 14px 0 18px;
+}
+.reviewFoot > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.reviewFoot small {
+  margin-bottom: 10px;
+}
+@media (max-width: 540px) {
+  dialog:has(.review) {
+    padding: 0 16px;
+  }
+  .review section {
+    grid-template-columns: minmax(0, 1fr) 28px;
+    gap: 4px;
+    padding: 12px 0;
+  }
+  .review .value {
+    grid-column: 1/-1;
+  }
+  .review .tool {
+    grid-area: 1/2;
+    margin-bottom: -10px;
+  }
+  .reviewFoot .primary {
+    padding: 10px 13px;
+    font-size: 14px;
+  }
+}

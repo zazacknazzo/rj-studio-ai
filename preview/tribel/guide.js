@@ -330,10 +330,11 @@ export async function guide(company, live) {
     }
   }
   function options(i) {
+    if (i === 4) return "";
     if (s.log.at(-1)?.text && ([1, 2, 3].includes(i) || editing))
       return '<div class="linesForm"></div>';
     if (i === 5) return btn("review", "Conferir e criar meu salão " + icon("next"), "primary");
-    if (i === 4 && draft.action === "profile") return btn("agree", "Sim, pode ser assim");
+
     if (s.log.length) return "";
     return btn("example", "Usar um exemplo") + btn("help", "Por onde começo?");
   }
@@ -347,69 +348,101 @@ export async function guide(company, live) {
   function render() {
     if (alive()) chat();
   }
+  const rules = {
+    confirm: "Agendar após confirmação da cliente",
+    answer: "Só responder dúvidas",
+    draft: "Preparar rascunhos para revisão",
+  };
+  function suggestTone() {
+    const box = $("#say");
+    box.placeholder = "Descreva do seu jeito…";
+    const words = ["Prestativa", "Profissional", "Acolhedora", "Direta"];
+    const hints = document.createElement("div");
+    hints.className = "toneHints";
+    hints.role = "group";
+    hints.setAttribute("aria-label", "Ideias de tom para acrescentar à mensagem");
+    for (const word of words) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.innerHTML = icon("plus") + word;
+      chip.onclick = () => {
+        const value = box.value.trimEnd();
+        const join = !value
+          ? ""
+          : /(?:[,:;]|\b(?:e|ou|seja|bem|muito|mais|menos|tom|ser))$/i.test(value)
+            ? " "
+            : ", ";
+        const next = value + join + (value ? word.toLowerCase() : word);
+        if (next.length <= box.maxLength) {
+          box.value = next;
+          box.dispatchEvent(new Event("input"));
+        }
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      };
+      hints.append(chip);
+    }
+    const updateHints = () => {
+      const tokens = box.value.toLowerCase().split(/[^a-zá-ú]+/);
+      for (const chip of hints.children)
+        chip.disabled = tokens.includes(chip.textContent.toLowerCase());
+    };
+    box.addEventListener("input", updateHints);
+    box.after(hints);
+    updateHints();
+  }
   function review(index) {
-    const { salon, city, team, hours: h, services, profile: a } = draft.facts;
+    const { salon, city, team, hours: h, services, profile, proposed } = draft.facts;
+    const a = profile || proposed;
     const clock = (m) => br(Math.floor(m / 60)) + ":" + br(m % 60);
-    const format = (xs) => xs.map(clock).join(" às ");
+    const span = (xs) => xs.map(clock).join(" – ");
+    const days = [...(h?.days || [])]
+      .sort((x, y) => x - y)
+      .map((d) => "Seg Ter Qua Qui Sex Sáb Dom".split(" ")[d - 1]);
+    const contiguous =
+      days.length > 2 && Math.max(...h.days) - Math.min(...h.days) === days.length - 1;
+    const dayText = contiguous ? days[0] + " a " + days.at(-1) : days.join(", ");
+    const time = (m) =>
+      !m ? "—" : m < 60 ? m + " min" : Math.floor(m / 60) + "h" + (m % 60 ? br(m % 60) : "");
+    const price = (c) =>
+      c == null
+        ? "A definir"
+        : (c / 100).toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+            minimumFractionDigits: c % 100 ? 2 : 0,
+          });
+    const detail = (title, sub) =>
+      `<div><strong>${esc(title)}</strong><small>${esc(sub)}</small></div>`;
     const rows = [
-      [salon, city].filter(Boolean).join(" · "),
-      team?.map((p) => p.name + " · " + p.job).join("\n"),
+      detail(salon || "Nome a definir", city || "Cidade a definir"),
+      team?.map((p) => detail(p.name, p.job)).join(""),
       h &&
-        h.days.map((d) => "Seg Ter Qua Qui Sex Sáb Dom".split(" ")[d - 1]).join(", ") +
-          ", " +
-          format([h.start, h.end]) +
-          (h.pause.length ? "\nIntervalo " + format(h.pause) : ""),
-      services
-        ?.map(
-          (o) =>
-            o.name +
-            " · " +
-            (o.cents == null
-              ? "Preço a definir"
-              : (o.cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) +
-            " · " +
-            (o.minutes == null
-              ? "Duração a definir"
-              : o.minutes < 60
-                ? o.minutes + " min"
-                : Math.floor(o.minutes / 60) + "h" + (o.minutes % 60 ? br(o.minutes % 60) : "")) +
-            " · " +
-            (o.people.join(", ") || "Profissional a definir"),
-        )
-        .join("\n"),
+        detail(
+          dayText + " · " + span([h.start, h.end]),
+          (h.pause.length ? "Pausa " + span(h.pause) + " · " : "") + "Horário de Brasília",
+        ),
+      services?.length
+        ? `<div class="catalog">${services.map((o) => `<div class="item">${detail(o.name, o.people.join(", ") || "Profissional a definir")}<span>${time(o.minutes)}</span><b>${price(o.cents)}</b></div>`).join("")}</div>`
+        : "",
       a &&
-        [
-          a.assistant,
-          a.tone,
-          {
-            answer: "Só responder",
-            draft: "Preparar rascunhos",
-            confirm: "Agendar após confirmação",
-          }[a.rule],
-          a.note,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        detail(a.assistant + (profile ? "" : " · Sugestão"), a.note || a.tone) +
+          `<div class="permission">${profile ? rules[a.rule] : "Permissão a definir"}</div>`,
     ];
     const done = current() === 5;
     pop(
-      "O que anotei",
-      '<div class="review">' +
-        rows
-          .map(
-            (v, k) =>
-              `<section><div class="row between"><b>${names[k]}</b>${tool("correct:" + k, "pencil", "Ajustar " + names[k])}</div><p>${esc(v || "Ainda não definido")}</p></section>`,
-          )
-          .join("") +
-        '</div><p class="tiny">Horário de Brasília. A simulação não envia mensagens. Use o lápis para ajustar um item na conversa.</p><div class="row wrap" style="margin-top:16px">' +
-        btn("close", "Voltar à conversa", "quiet") +
-        (done ? btn("confirm", "Criar salão e simular", "primary") : "") +
-        "</div>",
+      "Ficha do salão",
+      `<div class="review">${rows.map((v, k) => `<section><div class="key">${k === 0 ? "Salão" : names[k]}</div><div class="value">${v || "<small>A definir</small>"}</div>${tool("correct:" + k, "pencil", "Ajustar " + names[k])}</section>`).join("")}</div>
+    <footer class="reviewFoot">${done ? "<small>A simulação não envia mensagens nem faz reservas.</small>" : ""}<div>${btn("close", "Voltar", "quiet")}${done ? btn("confirm", "Criar salão e simular", "primary") : ""}</div></footer>`,
     );
     if (index != null)
       modal.querySelectorAll("section")[index]?.scrollIntoView({ block: "nearest" });
   }
   function attachSheet() {
+    $(".toneHints")?.remove();
+    if ((editing || current()) === 4 && s.log.at(-1)?.text && (editing || !draft.facts.proposed))
+      suggestTone();
+    else $("#say").placeholder = "Mensagem para a Lívia…";
     const step = editing || current();
     const build = step === 3 ? serviceLines : setupLines;
     sheet = $(".linesForm")
@@ -559,7 +592,7 @@ export async function guide(company, live) {
     }
     if (
       ["edit", "correct"].includes(k) &&
-      ["1", "2", "3"].includes(n) &&
+      ["1", "2", "3", "4"].includes(n) &&
       s.v.slice(0, +n).every(Boolean)
     ) {
       finishWriting();
@@ -572,11 +605,12 @@ export async function guide(company, live) {
           "Quem faz parte da equipe?",
           "Quais são os horários do salão?",
           "Quais serviços vocês oferecem?",
+          "Como você prefere que eu atenda?",
         ][editing];
         $(".answers").innerHTML = options(editing);
         attachSheet();
       }
-      $(".linesForm input")?.focus();
+      $(editing === 4 ? "#say" : ".linesForm input")?.focus();
       return;
     }
     if (k === "correct") {
@@ -609,7 +643,6 @@ export async function guide(company, live) {
         refresh();
       },
       progress: () => pop("Primeiros passos", steps() + btn("exit", "Sair", "quiet")),
-      agree: () => talk("Sim, pode ser assim."),
       help: () => talk("Por onde começo?"),
       example: () => talk("Oi! Tenho o Studio Aurora em Recife."),
     };

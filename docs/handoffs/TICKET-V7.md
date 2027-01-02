@@ -2221,3 +2221,19 @@ e WebKit móvel, além de Ruff e sintaxe JS. Duas mensagens sintéticas seguidas
 com modelo real avançaram de salão para equipe e horários. Pendente nova
 avaliação humana. Sem alteração em produção. Repetir em ambiente isolado com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.
+
+## CP64 · Personalidade por conversa e ficha do salão
+
+Atendimento começa com texto livre. Adjetivos opcionais na caixa apenas
+completam a frase. Nome e estilo ficam no rascunho enquanto a pessoa escolhe
+a permissão. Avançar sem defini-la segue em modo rascunho para revisão humana.
+Personalização isolada não reescreve equipe nem catálogo. A ficha separa
+profissional, duração, preço, estilo e permissão, com edição por seção.
+
+O primeiro ensaio repetiu a pergunta e confundiu uma instrução com dúvida.
+Após a correção, ensaios sintéticos com IA real preservaram nome e estilo,
+aceitaram correções e chegaram à simulação em WebKit móvel. Conferidos os
+balões também em Chromium. 16 testes passaram, além de Ruff, JS e diff.
+Sem mudança de modelo ou publicação em produção. Pendente avaliação humana.
+Repetir em laboratório isolado com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.

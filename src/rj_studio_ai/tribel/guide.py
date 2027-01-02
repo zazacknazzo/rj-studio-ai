@@ -55,6 +55,7 @@ class Details(Form):
 
 
 class Facts(Details):
+    proposed: Profile | None = None
     services: list[Offer] = Field(default_factory=list, max_length=studio.MAX_SERVICES)
 
     def checks(self):
@@ -117,7 +118,7 @@ class SuggestedFacts(Details):
 
 
 class ModelAnswer(Form):
-    intent: Literal["consultar", "atualizar"] = "atualizar"
+    intent: Literal["consultar", "atualizar", "personalizar", "seguir"] = "atualizar"
     escolha_atendimento: text(300) | None = None
     facts: SuggestedFacts
     remove_services: list[Name] = Field(default_factory=list, max_length=30)
@@ -226,7 +227,7 @@ def sheet_answer(draft, form):
                 reply="Atualizei os serviços. Vamos conferir como ficou?",
                 action="review",
             )
-        return Answer(facts=facts, reply=PROFILE_QUESTION, action="profile")
+        return preferences(facts)
     pending = sum(not (o.cents and o.minutes and o.people) for o in facts.services)
     missing = [p.name for p in facts.team if not any(p.name in o.people for o in facts.services)]
     if not facts.services:
@@ -249,7 +250,9 @@ class Confirm(Form):
     operation: Key
 
 
-PROMPT = """Você é a Lívia, recepcionista configurando um salão junto com a pessoa responsável.
+PROMPT = """Você é a Lívia e orienta o dono de um salão na configuração do sistema.
+Nunca atue como a recepcionista durante o cadastro. Não simule nem cumprimente
+como se o dono fosse cliente. Não ofereça mais cadastros se já estão completos.
 Converse em português brasileiro. Seja breve, calorosa e específica. Responda ao que a
 pessoa quis dizer, sem repetir o cadastro, elogios automáticos, marcação ou cabeçalhos.
 Uma pergunta útil por vez. Evite recapitular a lista duas vezes na mesma resposta.
@@ -300,15 +303,17 @@ Uma correção como “ela só faz X” exclui os demais serviços dessa pessoa.
 outra profissional é compatível, agrupe a sugestão numa frase curta para confirmação
 e pergunte o que falta. Se não houver base, use people=[] e esclareça sem inventar.
 Perguntas hipotéticas não alteram o cadastro. Cada profissional precisa de um serviço.
-profile inclui assistant, tone informal/neutra/formal, rule confirm (agendar só após
-confirmação da cliente), answer (só responder) ou draft (rascunhos) e note. Quando
-faltar apenas o perfil, proponha Lívia, tom gentil e direto e agendar após confirmação.
-Sem escolha explícita, profile e escolha_atendimento são nulos. Para criar ou mudar
-o perfil copie em escolha_atendimento o trecho exato da mensagem atual que define
-a forma de atender. "Só responder dúvidas" é answer. draft é exclusivamente para
-sugestões revisadas por humanos. Não invente instruções em note, use "" por padrão.
- Se tudo estiver pronto, convide a conferir
-o resumo na tela, sem outra pergunta."""
+Se a mensagem só define a assistente, use intent personalizar. Retorne apenas
+facts.profile, sem repetir a equipe ou os serviços. Copie a frase original em
+escolha_atendimento. assistant é o nome escolhido (inicial maiúscula), tone formal
+para profissional, informal para descontraída ou neutra. note contém os adjetivos
+escolhidos separados por vírgulas. "se apresente como mariana, seja profissional
+e dura" define Mariana, formal, "Profissional, firme". Nunca é pedido de encenação.
+Preserve nome e estilo anteriores ao mudar só uma opção. Se ausentes, sugira Lívia,
+neutra, confirm (agendar após confirmação da cliente). answer é só responder e
+draft é preparar rascunhos. Sem escolha deixe profile e escolha_atendimento nulos.
+Use seguir para avançar, recusar extras ou encerrar a configuração. Não mude
+fatos nesse caso. Nunca acrescente membros ou serviços sem pedido explícito."""
 
 
 def model_facts(saved):
@@ -377,26 +382,42 @@ def reconcile(proposal, saved, message, previous=""):
                 offer.minutes = before.minutes
         offers[key] = offer
     details = proposal.facts.model_dump(exclude={"services"}, exclude_none=True)
-    evidence = (proposal.escolha_atendimento or "").strip().casefold()
-    profile = details.get("profile")
-    if profile:
-        words = message.casefold()
+    candidate = proposal.facts.profile
+    details.pop("profile", None)
+    quote = (proposal.escolha_atendimento or "").strip().casefold()
+    words = message.casefold()
+    if proposal.intent == "personalizar":
+        quote = words
+    if candidate and quote and quote in words:
+        old = prior.profile or prior.proposed
+        candidate = candidate.model_copy()
+        if candidate.assistant.casefold() not in words:
+            candidate.assistant = old.assistant if old else "Lívia"
         explicit = re.search(r"\b(?:só|apenas|somente)\s+respond\w*", words)
         if explicit and "?" not in words:
-            profile["rule"] = "answer"
-        elif not (
-            evidence
-            and evidence in words
-            and re.search(
+            candidate.rule = "answer"
+        allowed = bool(
+            explicit
+            or re.search(
                 {
                     "answer": r"respond|respost|dúvida",
                     "draft": r"rascunh|suger|sugest|revis",
                     "confirm": r"confirm|aprova|autoriza",
-                }[profile["rule"]],
-                evidence,
+                }[candidate.rule],
+                quote,
             )
-        ):
-            details.pop("profile", None)
+        ) and not re.search(r"\bnão\s+(?:agend|marc|confirm)|sem confirma", words)
+        if re.search(r"\bnão (?:quero que (?:ela )?)?(?:agend|marc)|sem agendar", words):
+            candidate.rule = "answer" if explicit else "draft"
+            allowed = True
+        elif not allowed:
+            candidate.rule = old.rule if old else "confirm"
+        if old and not candidate.note:
+            candidate.note, candidate.tone = old.note, old.tone
+        if allowed or prior.profile:
+            details.update(profile=candidate, proposed=None)
+        elif proposal.intent == "personalizar" or all(prior.checks()[:4]):
+            details["proposed"] = candidate
     if not details.get("team"):
         details.pop("team", None)
     return Facts(
@@ -405,9 +426,33 @@ def reconcile(proposal, saved, message, previous=""):
 
 
 PROFILE_QUESTION = (
-    "Posso me apresentar como Lívia, falar de um jeito gentil e direto "
-    "e só marcar depois da confirmação da cliente?"
+    "Como você gostaria que eu conversasse com as clientes do seu salão? "
+    "Se quiser, pode escolher outro nome para mim também."
 )
+
+
+def reviewed(facts):
+    a = facts.profile
+    return Answer(
+        facts=facts,
+        action="review",
+        reply=f"Confira a ficha do salão antes de testar o atendimento de {a.assistant}.",
+    )
+
+
+def preferences(facts):
+    a = facts.proposed
+    reply = PROFILE_QUESTION
+    if a:
+        style = list_names(
+            [part.strip().lower() for part in (a.note or a.tone).split(",") if part.strip()]
+            or [a.tone]
+        )
+        reply = (
+            f"{a.assistant} vai falar de forma {style[:120]}. "
+            "Ela pode agendar após a confirmação da cliente ou prefere outra opção?"
+        )
+    return Answer(facts=facts, action="profile", reply=reply)
 
 
 def list_names(names):
@@ -454,15 +499,8 @@ def guide_reply(facts, prior, reply, message):
             answer.reply = (
                 first + ". " if first and len(first) < 155 and "?" not in first else ""
             ) + "Confira o resumo antes de simular o atendimento."
-    elif all(flags[:4]) and not prior.profile and "?" not in message:
-        if (
-            not prior.checks()[3]
-            or "?" not in reply
-            or reply == PROFILE_QUESTION
-            or "resumo" in reply.casefold()
-        ):
-            answer.action = "profile"
-            answer.reply = PROFILE_QUESTION
+    elif all(flags[:4]):
+        return preferences(facts)
     elif (
         (all(flags[:3]) or "centavo" in reply.casefold())
         and "?" not in message
@@ -482,26 +520,98 @@ def guide_reply(facts, prior, reply, message):
     return answer
 
 
+def continue_safely(prior):
+    if prior.profile:
+        return reviewed(prior)
+    a = prior.proposed or Profile(assistant="Lívia", tone="neutra", rule="draft")
+    facts = prior.model_copy(
+        update={"profile": a.model_copy(update={"rule": "draft"}), "proposed": None}
+    )
+    return Answer(
+        facts=facts,
+        action="review",
+        reply=(
+            f"Vamos à ficha. Por enquanto, {a.assistant} só prepara rascunhos "
+            "para sua equipe revisar. Você pode mudar isso em Atendimento."
+        ),
+    )
+
+
 def ask(model, draft, message):
     prior = Facts.model_validate(draft["facts"])
-    if draft.get("action") == "profile" and message.strip().casefold().rstrip(".!") in {
-        "sim",
-        "pode",
-        "pode ser",
-        "sim, pode ser assim",
-        "sim, pode ser",
-        "isso",
+    ready = all(prior.checks()[:4])
+    short = message.strip().casefold().rstrip(".!? ")
+    if ready and short in {
+        "não",
+        "nao",
+        "eai",
+        "e aí",
+        "e ai",
+        "nada",
+        "avance",
+        "avançar",
+        "nada, avance",
+        "próximo",
+        "continuar",
+        "pode avançar",
+        "vamos lá",
+        "só isso",
     }:
+        if prior.profile:
+            return reviewed(prior)
+        if short in {"eai", "e aí", "e ai"}:
+            name = prior.proposed.assistant if prior.proposed else "a assistente"
+            return Answer(
+                facts=prior,
+                action="profile",
+                reply=f"{name} pode marcar horários ou só responder dúvidas?",
+            )
+        return continue_safely(prior)
+    if (
+        ready
+        and re.fullmatch(
+            r"(?:(?:ela )?(?:pode |deve )?)?(?:só|somente|apenas) responder(?: dúvidas| duvidas)?",
+            short,
+        )
+        and "?" not in message
+    ):
+        a = (
+            prior.profile
+            or prior.proposed
+            or Profile(assistant="Lívia", tone="neutra", rule="answer")
+        )
+        return reviewed(
+            prior.model_copy(
+                update={"profile": a.model_copy(update={"rule": "answer"}), "proposed": None}
+            )
+        )
+    if (
+        ready
+        and prior.proposed
+        and draft.get("action") == "profile"
+        and short
+        in {
+            "sim",
+            "pode",
+            "pode ser",
+            "sim, pode ser assim",
+            "sim, pode ser",
+            "isso",
+        }
+    ):
         facts = prior.model_copy(
-            update={"profile": Profile(assistant="Lívia", tone="neutra", rule="confirm")}
+            update={
+                "profile": prior.proposed,
+                "proposed": None,
+            }
         )
-        return guide_reply(
-            facts, prior, "Combinado! Confira o resumo antes de simular o atendimento.", message
-        )
+        return reviewed(facts)
     ordered = ordered_minutes(draft, message)
     if ordered and all(ordered.checks()[:4]):
         return guide_reply(ordered, prior, "Já tenho os tempos. Vamos conferir?", message)
     data = dict(facts=model_facts(draft["facts"]), recent=draft["history"][-8:], message=message)
+    if ready:
+        data["etapa"] = "revisão" if prior.profile else "personalidade e permissão de agendamento"
     large = len(prior.services) > 12
     if large:
         data["facts"]["services"] = []
@@ -509,6 +619,17 @@ def ask(model, draft, message):
 
     try:
         prompt = PROMPT
+        if ready:
+            prompt += """
+A configuração do salão está completa. Para um adjetivo isolado ou descrição livre
+(ex.: prestativa), use personalizar e preserve o nome escolhido. Se ainda não há
+nome use Lívia. Não confunda o nome da assistente com o de alguém da equipe.
+A pessoa fala sobre o comportamento da
+assistente.
+Use personalizar para mudar nome, adjetivos ou permissões. Exemplo:
+"mais simpática e prestativa" substitui note por "Simpática, prestativa".
+"Só responder dúvidas" é uma ordem de mudar a regra para answer. Copie a
+mensagem inteira sem corrigir em escolha_atendimento. Não peça outros dados."""
         if large:
             prompt += """
 O catálogo está em uma tabela separada. Não reproduza nem altere seus itens.
@@ -516,6 +637,11 @@ Retorne services e remove_services vazios. Para editar valores ou conferir servi
 oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o perfil."""
         raw = model(prompt, json.dumps(data, ensure_ascii=False))
         proposal = ModelAnswer.model_validate_json(raw)
+        if ready and proposal.intent == "seguir":
+            return continue_safely(prior)
+        if proposal.intent == "personalizar":
+            proposal.facts = SuggestedFacts(profile=proposal.facts.profile)
+            proposal.remove_services = []
         if proposal.intent == "consultar":
             return Answer(reply=proposal.reply, facts=prior)
         if large and (proposal.facts.services or proposal.remove_services):
@@ -524,6 +650,12 @@ oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o p
             )
         previous = draft["history"][-1]["text"] if draft["history"] else ""
         facts = ordered or reconcile(proposal, draft["facts"], message, previous)
+        if (
+            ready
+            and facts.profile
+            and (proposal.intent == "personalizar" or facts.profile != prior.profile)
+        ):
+            return reviewed(facts)
         answer = guide_reply(facts, prior, proposal.reply, message)
         flags = facts.checks()
         if flags[0] and "?" not in message:
